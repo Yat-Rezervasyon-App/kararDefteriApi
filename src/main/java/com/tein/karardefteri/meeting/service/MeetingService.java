@@ -1,6 +1,7 @@
 
 package com.tein.karardefteri.meeting.service;
 
+import com.tein.karardefteri.common.exception.BusinessRuleViolationException;
 import com.tein.karardefteri.meeting.dto.MeetingCreateRequest;
 import com.tein.karardefteri.meeting.dto.MeetingDetailResponseDto;
 import com.tein.karardefteri.meeting.entity.Meeting;
@@ -260,9 +261,10 @@ public class MeetingService {
         checkPermission(meeting, currentUserId, isAdmin);
 
         if (meeting.isArchived()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Arsivlenmis toplantinin notlari degistirilemez.");
+            throw new BusinessRuleViolationException(
+                    "MEETING_ARCHIVED",
+                    "Arsivlenmis toplantinin notlari degistirilemez."
+            );
         }
 
         Boolean projectArchived = jdbcTemplate.queryForObject(
@@ -306,9 +308,10 @@ public class MeetingService {
 
     private void checkNotArchived(Meeting meeting) {
         if (meeting.isArchived()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Arsivlenmis toplanti degistirilemez.");
+            throw new BusinessRuleViolationException(
+                    "MEETING_ARCHIVED",
+                    "Arsivlenmis toplanti degistirilemez."
+            );
         }
     }
 }

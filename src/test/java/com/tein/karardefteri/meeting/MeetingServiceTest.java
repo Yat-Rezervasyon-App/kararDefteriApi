@@ -1,6 +1,7 @@
 
 package com.tein.karardefteri.meeting;
 
+import com.tein.karardefteri.common.exception.BusinessRuleViolationException;
 import com.tein.karardefteri.meeting.dto.MeetingCreateRequest;
 import com.tein.karardefteri.meeting.entity.Meeting;
 import com.tein.karardefteri.meeting.repository.MeetingRepository;
@@ -9,13 +10,20 @@ import com.tein.karardefteri.project.repository.ProjectRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.lang.reflect.Field;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -114,7 +122,7 @@ class MeetingServiceTest {
     void archivedMeetingCannotBeUpdated() {
         meeting.setArchived(true);
 
-        assertThrows(ResponseStatusException.class, () ->
+        assertThrows(BusinessRuleViolationException.class, () ->
                 meetingService.updateMeeting(
                         meetingId, "Yeni Başlık", "Açıklama", ownerId, false));
     }
@@ -153,7 +161,7 @@ class MeetingServiceTest {
     void alreadyArchivedMeetingCannotBeArchivedAgain() {
         meeting.setArchived(true);
 
-        assertThrows(ResponseStatusException.class, () ->
+        assertThrows(BusinessRuleViolationException.class, () ->
                 meetingService.archiveMeeting(meetingId, ownerId, false));
     }
 
@@ -294,7 +302,7 @@ class MeetingServiceTest {
     void archivedMeetingCannotUpdateNotes() {
         meeting.setArchived(true);
 
-        assertThrows(ResponseStatusException.class, () ->
+        assertThrows(BusinessRuleViolationException.class, () ->
                 meetingService.updateMeetingNotes(
                         meetingId, "Yeni notlar", ownerId, false));
 
@@ -350,5 +358,64 @@ class MeetingServiceTest {
         assertEquals(20000, result.getNotes().length());
     }
 
+    @Test
+    void getMeetingsUsesPaginationAndSorting() {
+        Page<Meeting> expectedPage = new PageImpl<>(List.of(meeting));
 
+        when(meetingRepository.findAll(
+                any(Specification.class),
+                any(Pageable.class)
+        )).thenReturn(expectedPage);
+
+        Page<Meeting> result = meetingService.getMeetings(
+                null, null, null, null, false, 0, 10);
+
+        assertEquals(1, result.getTotalElements());
+
+        ArgumentCaptor<Pageable> pageableCaptor =
+                ArgumentCaptor.forClass(Pageable.class);
+
+        verify(meetingRepository).findAll(
+                any(Specification.class),
+                pageableCaptor.capture()
+        );
+
+        Pageable pageable = pageableCaptor.getValue();
+
+        assertEquals(0, pageable.getPageNumber());
+        assertEquals(10, pageable.getPageSize());
+        assertEquals("DESC",
+                pageable.getSort().getOrderFor("meetingAt").getDirection().name());
+        assertEquals("DESC",
+                pageable.getSort().getOrderFor("id").getDirection().name());
+    }
+
+    @Test
+    void getMeetingsWithFromDateAfterToDateReturns400() {
+        OffsetDateTime from = OffsetDateTime.parse("2026-11-20T10:00:00+03:00");
+        OffsetDateTime to = OffsetDateTime.parse("2026-11-20T10:00:00+03:00");
+
+        assertThrows(ResponseStatusException.class, () ->
+                meetingService.getMeetings(
+                        null, null, from, to, false, 0, 10));
+
+        verify(meetingRepository, never()).findAll(
+                any(Specification.class),
+                any(Pageable.class)
+        );
+    }
+
+    @Test
+    void getMeetingsWithNegativePageReturns400() {
+        assertThrows(ResponseStatusException.class, () ->
+                meetingService.getMeetings(
+                        null, null, null, null, false, -1, 10));
+    }
+
+    @Test
+    void getMeetingsWithZeroSizeReturns400() {
+        assertThrows(ResponseStatusException.class, () ->
+                meetingService.getMeetings(
+                        null, null, null, null, false, 0, 0));
+    }
 }
