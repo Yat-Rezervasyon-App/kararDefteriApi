@@ -20,6 +20,8 @@ spring:
 
 app:
   version: '@project.version@'
+  cors:
+    allowed-origin: ${FRONTEND_ORIGIN:}
 
 management:
   endpoints:

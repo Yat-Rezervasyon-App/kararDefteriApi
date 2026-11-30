@@ -1,6 +1,7 @@
 
 package com.tein.karardefteri.user.controller;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import com.tein.karardefteri.common.exception.InvalidRequestException;
 import com.tein.karardefteri.user.dto.UserRequestDTO;
 import com.tein.karardefteri.user.dto.UserResponseDTO;
@@ -19,6 +20,7 @@ import org.springframework.data.domain.Sort;
 
 import java.util.UUID;
 
+@SecurityRequirement(name = "sessionCookie")
 @RestController
 @RequestMapping("/api/users")
 public class UserController {
@@ -35,13 +37,18 @@ public class UserController {
     public Page<UserResponseDTO> getAllUsers(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Boolean active,
+            @RequestParam(name = "page", required = false) Integer requestedPage,
+            @RequestParam(name = "size", required = false) Integer requestedSize,
             @PageableDefault(
                     size = 10,
                     sort = "id",
                     direction = Sort.Direction.DESC
             ) Pageable pageable
     ) {
-        if (pageable.getPageNumber() < 0 || pageable.getPageSize() < 1
+        if ((requestedPage != null && requestedPage < 0)
+                || (requestedSize != null && (requestedSize < 1 || requestedSize > 100))
+                || pageable.getPageNumber() < 0
+                || pageable.getPageSize() < 1
                 || pageable.getPageSize() > 100) {
             throw new InvalidRequestException(
                     "INVALID_PAGINATION",
