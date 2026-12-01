@@ -18,6 +18,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -67,7 +68,7 @@ class MeetingServiceTest {
 
         meeting.setProjectId(projectId);
         meeting.setCreatedBy(ownerId);
-        meeting.setTitle("Test Toplantısı");
+        meeting.setTitle("Test ToplantÄ±sÄ±");
         meeting.setArchived(false);
 
         lenient().when(meetingRepository.findById(meetingId))
@@ -80,9 +81,9 @@ class MeetingServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         Meeting result = meetingService.updateMeeting(
-                meetingId, "Yeni Başlık", "Açıklama", ownerId, false);
+                meetingId, "Yeni BaÅŸlÄ±k", "AÃ§Ä±klama", ownerId, false);
 
-        assertEquals("Yeni Başlık", result.getTitle());
+        assertEquals("Yeni BaÅŸlÄ±k", result.getTitle());
         verify(meetingRepository).save(meeting);
     }
 
@@ -90,7 +91,7 @@ class MeetingServiceTest {
     void anotherUserCannotUpdateMeeting() {
         assertThrows(ResponseStatusException.class, () ->
                 meetingService.updateMeeting(
-                        meetingId, "Yeni Başlık", "Açıklama",
+                        meetingId, "Yeni BaÅŸlÄ±k", "AÃ§Ä±klama",
                         anotherUserId, false));
 
         verify(meetingRepository, never()).save(any());
@@ -102,9 +103,9 @@ class MeetingServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         Meeting result = meetingService.updateMeeting(
-                meetingId, "Admin Başlığı", "Açıklama", anotherUserId, true);
+                meetingId, "Admin BaÅŸlÄ±ÄŸÄ±", "AÃ§Ä±klama", anotherUserId, true);
 
-        assertEquals("Admin Başlığı", result.getTitle());
+        assertEquals("Admin BaÅŸlÄ±ÄŸÄ±", result.getTitle());
         verify(meetingRepository).save(meeting);
     }
 
@@ -115,7 +116,7 @@ class MeetingServiceTest {
 
         assertThrows(ResponseStatusException.class, () ->
                 meetingService.updateMeeting(
-                        meetingId, "Başlık", "Açıklama", ownerId, false));
+                        meetingId, "BaÅŸlÄ±k", "AÃ§Ä±klama", ownerId, false));
     }
 
     @Test
@@ -124,7 +125,7 @@ class MeetingServiceTest {
 
         assertThrows(BusinessRuleViolationException.class, () ->
                 meetingService.updateMeeting(
-                        meetingId, "Yeni Başlık", "Açıklama", ownerId, false));
+                        meetingId, "Yeni BaÅŸlÄ±k", "AÃ§Ä±klama", ownerId, false));
     }
 
     @Test
@@ -169,17 +170,24 @@ class MeetingServiceTest {
     void createMeetingWithValidProject() {
         MeetingCreateRequest request = new MeetingCreateRequest();
         request.setProjectId(projectId);
-        request.setTitle("Yeni Toplantı");
+        request.setTitle("Yeni ToplantÄ±");
 
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any()))
                 .thenReturn(1);
+
+        when(jdbcTemplate.queryForObject(
+                contains("created_by"),
+                eq(Boolean.class),
+                eq(projectId),
+                eq(ownerId)
+        )).thenReturn(true);
 
         when(meetingRepository.save(any(Meeting.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         Meeting result = meetingService.createMeeting(request, ownerId);
 
-        assertEquals("Yeni Toplantı", result.getTitle());
+        assertEquals("Yeni ToplantÄ±", result.getTitle());
         assertEquals(projectId, result.getProjectId());
         assertEquals(ownerId, result.getCreatedBy());
         verify(meetingRepository).save(any(Meeting.class));
@@ -189,7 +197,7 @@ class MeetingServiceTest {
     void createMeetingWithMissingProjectReturns404() {
         MeetingCreateRequest request = new MeetingCreateRequest();
         request.setProjectId(projectId);
-        request.setTitle("Yeni Toplantı");
+        request.setTitle("Yeni ToplantÄ±");
 
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any()))
                 .thenReturn(0);
@@ -197,6 +205,34 @@ class MeetingServiceTest {
         assertThrows(ResponseStatusException.class, () ->
                 meetingService.createMeeting(request, ownerId));
 
+        verify(meetingRepository, never()).save(any());
+    }
+
+    @Test
+    void createMeetingWithAnotherUsersProjectReturns403() {
+        MeetingCreateRequest request = new MeetingCreateRequest();
+        request.setProjectId(projectId);
+        request.setTitle("Yeni ToplantÄ±");
+
+        when(jdbcTemplate.queryForObject(
+                anyString(),
+                eq(Integer.class),
+                any()
+        )).thenReturn(1);
+
+        when(jdbcTemplate.queryForObject(
+                contains("created_by"),
+                eq(Boolean.class),
+                eq(projectId),
+                eq(ownerId)
+        )).thenReturn(false);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                ()-> meetingService.createMeeting(request, ownerId)
+        );
+
+        assertEquals(HttpStatus.FORBIDDEN, exception.getStatusCode());
         verify(meetingRepository, never()).save(any());
     }
 
@@ -224,14 +260,14 @@ class MeetingServiceTest {
     void updateMeetingWithBlankTitleReturns400() {
         assertThrows(ResponseStatusException.class, () ->
                 meetingService.updateMeeting(
-                        meetingId, " ", "Açıklama", ownerId, false));
+                        meetingId, " ", "AÃ§Ä±klama", ownerId, false));
     }
 
     @Test
     void updateMeetingWithTooLongTitleReturns400() {
         assertThrows(ResponseStatusException.class, () ->
                 meetingService.updateMeeting(
-                        meetingId, "A".repeat(201), "Açıklama", ownerId, false));
+                        meetingId, "A".repeat(201), "AÃ§Ä±klama", ownerId, false));
     }
 
     @Test
@@ -246,9 +282,9 @@ class MeetingServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         Meeting result = meetingService.updateMeetingNotes(
-                meetingId, "Yeni toplantı notları", ownerId, false);
+                meetingId, "Yeni toplantÄ± notlarÄ±", ownerId, false);
 
-        assertEquals("Yeni toplantı notları", result.getNotes());
+        assertEquals("Yeni toplantÄ± notlarÄ±", result.getNotes());
         verify(meetingRepository).save(meeting);
     }
 
@@ -293,9 +329,9 @@ class MeetingServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         Meeting result = meetingService.updateMeetingNotes(
-                meetingId, "Admin notları", anotherUserId, true);
+                meetingId, "Admin notlarÄ±", anotherUserId, true);
 
-        assertEquals("Admin notları", result.getNotes());
+        assertEquals("Admin notlarÄ±", result.getNotes());
     }
 
     @Test
@@ -417,5 +453,85 @@ class MeetingServiceTest {
         assertThrows(ResponseStatusException.class, () ->
                 meetingService.getMeetings(
                         null, null, null, null, false, 0, 0));
+    }
+
+    @Test
+    void archivedProjectCannotCreateMeeting() {
+        MeetingCreateRequest request = new MeetingCreateRequest();
+        request.setProjectId(projectId);
+        request.setTitle("Yeni ToplantÄ±");
+
+        when(jdbcTemplate.queryForObject(
+                anyString(),
+                eq(Integer.class),
+                eq(projectId)
+        )).thenReturn(1);
+
+        when(jdbcTemplate.queryForObject(
+                contains("created_by"),
+                eq(Boolean.class),
+                eq(projectId),
+                eq(ownerId)
+        )).thenReturn(true);
+
+        when(jdbcTemplate.queryForObject(
+                contains("SELECT archived"),
+                eq(Boolean.class),
+                eq(projectId)
+        )).thenReturn(true);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                ()-> meetingService.createMeeting(request, ownerId)
+        );
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        verify(meetingRepository, never()).save(any());
+    }
+
+    @Test
+    void archivedProjectCannotUpdateMeeting() {
+        when(jdbcTemplate.queryForObject(
+                contains("SELECT archived"),
+                eq(Boolean.class),
+                eq(projectId)
+        )).thenReturn(true);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                ()-> meetingService.updateMeeting(
+                        meetingId,
+                        "Yeni BaÅŸlÄ±k",
+                        "AÃ§Ä±klama",
+                        ownerId,
+                        false
+                )
+        );
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+
+        verify(meetingRepository, never()).save(any());
+    }
+
+    @Test
+    void archivedProjectCannotArchiveMeeting() {
+        when(jdbcTemplate.queryForObject(
+                contains("SELECT archived"),
+                eq(Boolean.class),
+                eq(projectId)
+        )).thenReturn(true);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                ()-> meetingService.archiveMeeting(
+                        meetingId,
+                        ownerId,
+                        false
+                )
+        );
+
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+
+        verify(meetingRepository, never()).save(any());
     }
 }

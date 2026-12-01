@@ -1,6 +1,5 @@
-package com.tein.karardefteri.task;
 
-import java.time.OffsetDateTime;
+package com.tein.karardefteri.task;
 import com.tein.karardefteri.meeting.entity.Meeting;
 import com.tein.karardefteri.meeting.service.MeetingService;
 import com.tein.karardefteri.project.entity.Project;
@@ -19,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -29,15 +27,17 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-
 @ExtendWith(MockitoExtension.class)
 class TaskServiceTest {
 
@@ -53,25 +53,38 @@ class TaskServiceTest {
     @Mock
     private ProjectService projectService;
 
-    @InjectMocks
     private TaskService taskService;
 
     private UUID meetingId;
     private UUID projectId;
     private Project project;
+    private UUID ownerId;
 
     @BeforeEach
     void setUp() {
         meetingId = UUID.randomUUID();
         projectId = UUID.randomUUID();
+        ownerId = UUID.randomUUID();
 
-        project = new Project();
+        taskService = new TaskService(
+                taskRepository,
+                meetingService,
+                userService,
+                projectService,
+                Clock.fixed(Instant.parse("2026-11-18T09:00:00Z"),
+                        ZoneId.of("Europe/Istanbul"))
+        );
+
+        Project project = new Project();
         project.setName("Test projesi");
 
-        Meeting defaultMeeting = createMeeting(UUID.randomUUID());
+        Meeting defaultMeeting = createMeeting(ownerId);
 
         lenient().when(projectService.getProjectById(projectId))
                 .thenReturn(project);
+
+        lenient().when(projectService.isOwner(projectId, ownerId))
+                .thenReturn(true);
 
         lenient().when(meetingService.getMeetingById(any(UUID.class)))
                 .thenReturn(defaultMeeting);
@@ -113,7 +126,7 @@ class TaskServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         TaskResponseDto response =
-                taskService.createTask(meetingId, request);
+                taskService.createTask(meetingId, request, ownerId, false);
 
         assertNotNull(response);
         assertEquals("Test görevi", response.title());
@@ -132,13 +145,14 @@ class TaskServiceTest {
                 .thenReturn(List.of());
 
         List<TaskResponseDto> result =
-                taskService.getTasksByMeetingId(meetingId);
+                taskService.getTasksByMeetingId(meetingId, ownerId, false);
 
         assertNotNull(result);
         assertTrue(result.isEmpty());
 
         verify(taskRepository).findByMeetingId(meetingId);
     }
+
     @Test
     void countOpenTasksByAssigneeId_shouldReturnCount() {
         UUID assigneeId = UUID.randomUUID();
@@ -156,7 +170,8 @@ class TaskServiceTest {
     @Test
     void countOverdueTasksByAssigneeId_shouldReturnCount() {
         UUID assigneeId = UUID.randomUUID();
-        OffsetDateTime now = OffsetDateTime.parse("2026-11-05T12:00:00+03:00");
+        OffsetDateTime now =
+                OffsetDateTime.parse("2026-11-05T12:00:00+03:00");
 
         when(taskRepository.countOverdueTasksByAssigneeId(assigneeId, now))
                 .thenReturn(2L);
@@ -178,8 +193,7 @@ class TaskServiceTest {
         when(taskRepository.findByAssigneeId(userId))
                 .thenReturn(List.of(task));
 
-        List<TaskResponseDto> result =
-                taskService.getMyTasks(userId);
+        List<TaskResponseDto> result = taskService.getMyTasks(userId);
 
         assertEquals(1, result.size());
         assertEquals("Test görevi", result.get(0).title());
@@ -196,7 +210,7 @@ class TaskServiceTest {
                 .thenReturn(Optional.of(task));
 
         TaskResponseDto response =
-                taskService.getTaskById(1L);
+                taskService.getTaskById(1L, ownerId, false);
 
         assertNotNull(response);
         assertEquals(meetingId, response.meetingId());
@@ -214,7 +228,7 @@ class TaskServiceTest {
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
-                () -> taskService.getTaskById(99L)
+                () -> taskService.getTaskById(99L, ownerId, false)
         );
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
@@ -222,7 +236,6 @@ class TaskServiceTest {
 
     @Test
     void updateTask_shouldAllowMeetingOwner() {
-        UUID ownerId = UUID.randomUUID();
 
         Meeting meeting = createMeeting(ownerId);
         Task task = createTask();
@@ -277,7 +290,7 @@ class TaskServiceTest {
     }
 
     @Test
-    void updateTask_shouldThrow403WhenUserIsNotMeetingOwnerOrAdmin() {
+    void updateTask_shouldThrow403WhenUserIsNotProjectOwnerOrAdmin() {
         UUID anotherUserId = UUID.randomUUID();
 
         Meeting meeting = createMeeting(UUID.randomUUID());
@@ -309,7 +322,6 @@ class TaskServiceTest {
 
     @Test
     void updateTask_shouldThrow400WhenPriorityIsBlank() {
-        UUID ownerId = UUID.randomUUID();
 
         Meeting meeting = createMeeting(ownerId);
         Task task = createTask();
@@ -340,7 +352,6 @@ class TaskServiceTest {
 
     @Test
     void updateTask_shouldThrow400WhenPriorityIsInvalid() {
-        UUID ownerId = UUID.randomUUID();
 
         Meeting meeting = createMeeting(ownerId);
         Task task = createTask();
@@ -371,7 +382,6 @@ class TaskServiceTest {
 
     @Test
     void updateTask_shouldThrow409WhenAssigneeIsInactive() {
-        UUID ownerId = UUID.randomUUID();
         UUID inactiveUserId = UUID.randomUUID();
 
         Meeting meeting = createMeeting(ownerId);
@@ -436,6 +446,32 @@ class TaskServiceTest {
     }
 
     @Test
+    void updateTaskStatus_shouldAllowAssigneeToUpdateStatus() {
+        UUID assigneeId = UUID.randomUUID();
+
+        Task task = createTask();
+        task.setAssigneeId(assigneeId);
+
+        when(taskRepository.findById(1L))
+                .thenReturn(Optional.of(task));
+
+        when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        TaskResponseDto response = taskService.updateTaskStatus(
+                1L,
+                "DONE",
+                assigneeId
+        );
+
+        assertNotNull(response);
+        assertEquals("DONE", response.status());
+        assertEquals(TaskStatus.DONE, task.getStatus());
+
+        verify(taskRepository).save(task);
+    }
+
+    @Test
     void updateTaskStatus_shouldThrow400WhenStatusIsInvalid() {
         UUID assigneeId = UUID.randomUUID();
 
@@ -477,7 +513,7 @@ class TaskServiceTest {
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
-                () -> taskService.createTask(meetingId, request)
+                () -> taskService.createTask(meetingId, request, ownerId, false)
         );
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
@@ -487,7 +523,7 @@ class TaskServiceTest {
 
     @Test
     void createTask_shouldThrow409WhenMeetingIsArchived() {
-        Meeting meeting = createMeeting(UUID.randomUUID());
+        Meeting meeting = createMeeting(ownerId);
         meeting.setArchived(true);
 
         when(meetingService.getMeetingById(meetingId))
@@ -498,7 +534,7 @@ class TaskServiceTest {
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
-                () -> taskService.createTask(meetingId, request)
+                () -> taskService.createTask(meetingId, request, ownerId, false)
         );
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
@@ -508,7 +544,7 @@ class TaskServiceTest {
 
     @Test
     void createTask_shouldThrow409WhenProjectIsArchived() {
-        Meeting meeting = createMeeting(UUID.randomUUID());
+        Meeting meeting = createMeeting(ownerId);
 
         Project archivedProject = new Project();
         archivedProject.setName("Arşivli proje");
@@ -525,7 +561,7 @@ class TaskServiceTest {
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
-                () -> taskService.createTask(meetingId, request)
+                () -> taskService.createTask(meetingId, request, ownerId, false)
         );
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
@@ -537,7 +573,7 @@ class TaskServiceTest {
     void getTasksByMeetingId_shouldAllowReadingWhenMeetingIsArchived() {
         UUID archivedMeetingId = UUID.randomUUID();
 
-        Meeting archivedMeeting = createMeeting(UUID.randomUUID());
+        Meeting archivedMeeting = createMeeting(ownerId);
         archivedMeeting.setArchived(true);
 
         Task task = createTask();
@@ -550,7 +586,7 @@ class TaskServiceTest {
                 .thenReturn(List.of(task));
 
         List<TaskResponseDto> result =
-                taskService.getTasksByMeetingId(archivedMeetingId);
+                taskService.getTasksByMeetingId(archivedMeetingId, ownerId, false);
 
         assertEquals(1, result.size());
         assertEquals("Test görevi", result.get(0).title());
@@ -560,7 +596,7 @@ class TaskServiceTest {
 
     @Test
     void getTasksByMeetingId_shouldAllowReadingWhenProjectIsArchived() {
-        Meeting meeting = createMeeting(UUID.randomUUID());
+        Meeting meeting = createMeeting(ownerId);
 
         Project archivedProject = new Project();
         archivedProject.setName("Arşivli proje");
@@ -578,7 +614,7 @@ class TaskServiceTest {
                 .thenReturn(List.of(task));
 
         List<TaskResponseDto> result =
-                taskService.getTasksByMeetingId(meetingId);
+                taskService.getTasksByMeetingId(meetingId, ownerId, false);
 
         assertEquals(1, result.size());
         assertEquals("Test görevi", result.get(0).title());
@@ -603,6 +639,9 @@ class TaskServiceTest {
 
         when(meetingService.getMeetingById(meetingId))
                 .thenReturn(meeting);
+
+        when(projectService.isOwner(projectId, ownerId))
+                .thenReturn(true);
 
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
@@ -638,6 +677,9 @@ class TaskServiceTest {
 
         when(meetingService.getMeetingById(meetingId))
                 .thenReturn(meeting);
+
+        when(projectService.isOwner(projectId, ownerId))
+                .thenReturn(true);
 
         when(projectService.getProjectById(projectId))
                 .thenReturn(archivedProject);
@@ -744,6 +786,9 @@ class TaskServiceTest {
         when(meetingService.getMeetingById(meetingId))
                 .thenReturn(meeting);
 
+        when(projectService.isOwner(projectId, ownerId))
+                .thenReturn(true);
+
         when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -761,7 +806,6 @@ class TaskServiceTest {
     // Hafta 4: Filtreleme ve sayfalama testi.
     @Test
     void getTasks_shouldApplyFiltersAndPagination() {
-
         UUID assigneeId = UUID.randomUUID();
 
         Task task = createTask();
@@ -789,7 +833,9 @@ class TaskServiceTest {
                 dueTo,
                 null,
                 1,
-                5
+                5,
+                ownerId,
+                false
         );
 
         ArgumentCaptor<Pageable> pageableCaptor =
@@ -822,7 +868,6 @@ class TaskServiceTest {
     // Başlangıç tarihi bitiş tarihinden sonra olamaz.
     @Test
     void getTasks_shouldThrow400WhenDueFromIsAfterDueTo() {
-
         OffsetDateTime dueFrom =
                 OffsetDateTime.parse("2026-11-20T00:00:00+03:00");
 
@@ -832,7 +877,7 @@ class TaskServiceTest {
         ResponseStatusException exception = assertThrows(
                 ResponseStatusException.class,
                 () -> taskService.getTasks(
-                        null,
+                        projectId,
                         null,
                         null,
                         null,
@@ -840,7 +885,9 @@ class TaskServiceTest {
                         dueTo,
                         null,
                         0,
-                        20
+                        20,
+                        ownerId,
+                        false
                 )
         );
 
@@ -850,5 +897,31 @@ class TaskServiceTest {
         );
 
         verifyNoInteractions(taskRepository);
+    }
+    @Test
+    void countOpenTasksByProjectId_shouldReturnCount() {
+        when(taskRepository.countOpenTasksByProjectId(projectId))
+                .thenReturn(5L);
+
+        long result = taskService.countOpenTasksByProjectId(projectId);
+
+        assertEquals(5L, result);
+
+        verify(taskRepository).countOpenTasksByProjectId(projectId);
+    }
+
+    @Test
+    void countOverdueTasksByProjectId_shouldReturnCount() {
+        OffsetDateTime now =
+                OffsetDateTime.parse("2026-11-18T12:00:00+03:00");
+
+        when(taskRepository.countOverdueTasksByProjectId(projectId, now))
+                .thenReturn(2L);
+
+        long result = taskService.countOverdueTasksByProjectId(projectId, now);
+
+        assertEquals(2L, result);
+
+        verify(taskRepository).countOverdueTasksByProjectId(projectId, now);
     }
 }
