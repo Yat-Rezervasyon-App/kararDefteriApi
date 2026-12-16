@@ -112,4 +112,24 @@ class UserControllerTest {
                 any(Pageable.class)
         );
     }
+    @Test
+    void getAllUsers_withNegativePage_returnsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/users")
+                        .param("page", "-1"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getAllUsers_withZeroSize_returnsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/users")
+                        .param("size", "0"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getAllUsers_withNegativeSize_returnsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/users")
+                        .param("size", "-1"))
+                .andExpect(status().isBadRequest());
+    }
 }
