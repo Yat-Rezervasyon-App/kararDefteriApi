@@ -1,8 +1,8 @@
-
 package com.tein.karardefteri.common.configuration;
 
 import com.tein.karardefteri.user.repository.UserRepository;
 import com.tein.karardefteri.user.service.CustomUserDetailsService;
+
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -81,25 +81,45 @@ public class SecurityConfig {
                         )
                 )
                 .authorizeHttpRequests(auth -> auth
+
+                        // Swagger erişim izinleri
+                        .requestMatchers(
+                                "/swagger-ui/**",
+                                "/swagger-ui.html",
+                                "/v3/api-docs/**"
+                        ).permitAll()
+
                         .requestMatchers("/api/auth/csrf").permitAll()
                         .requestMatchers("/login", "/logout").permitAll()
+
                         .requestMatchers(HttpMethod.POST, "/api/users")
                         .hasRole("ADMIN")
+
                         .requestMatchers(HttpMethod.PATCH, "/api/users/*/active")
                         .hasRole("ADMIN")
+
                         .requestMatchers("/api/users/me").authenticated()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()
                 )
                 .formLogin(form -> form
                         .usernameParameter("email")
-                        .successHandler((request, response, authentication) ->
-                                writeJson(
-                                        response,
-                                        HttpServletResponse.SC_OK,
-                                        "{\"message\":\"Giriş başarılı\"}"
-                                )
-                        )
+                        .successHandler((request, response, authentication) -> {
+                            String email = authentication.getName();
+                            userRepository.findByEmail(email).ifPresent(user -> {
+                                var session = request.getSession(true);
+                                session.setAttribute("userId", user.getId());
+                                if (user.getRole() != null) {
+                                    session.setAttribute("role", user.getRole().name());
+                                }
+                            });
+
+                            writeJson(
+                                    response,
+                                    HttpServletResponse.SC_OK,
+                                    "{\"message\":\"Giriş başarılı\"}"
+                            );
+                        })
                         .failureHandler((request, response, exception) ->
                                 writeJson(
                                         response,
