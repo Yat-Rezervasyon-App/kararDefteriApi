@@ -1,6 +1,7 @@
 
 package com.tein.karardefteri.meeting;
 
+import com.tein.karardefteri.common.exception.BusinessRuleViolationException;
 import com.tein.karardefteri.meeting.dto.MeetingCreateRequest;
 import com.tein.karardefteri.meeting.entity.Meeting;
 import com.tein.karardefteri.meeting.repository.MeetingRepository;
@@ -9,14 +10,21 @@ import com.tein.karardefteri.project.repository.ProjectRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.lang.reflect.Field;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -60,7 +68,7 @@ class MeetingServiceTest {
 
         meeting.setProjectId(projectId);
         meeting.setCreatedBy(ownerId);
-        meeting.setTitle("Test Toplantısı");
+        meeting.setTitle("Test ToplantÄ±sÄ±");
         meeting.setArchived(false);
 
         lenient().when(meetingRepository.findById(meetingId))
@@ -73,9 +81,9 @@ class MeetingServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         Meeting result = meetingService.updateMeeting(
-                meetingId, "Yeni Başlık", "Açıklama", ownerId, false);
+                meetingId, "Yeni BaÅŸlÄ±k", "AÃ§Ä±klama", ownerId, false);
 
-        assertEquals("Yeni Başlık", result.getTitle());
+        assertEquals("Yeni BaÅŸlÄ±k", result.getTitle());
         verify(meetingRepository).save(meeting);
     }
 
@@ -83,7 +91,7 @@ class MeetingServiceTest {
     void anotherUserCannotUpdateMeeting() {
         assertThrows(ResponseStatusException.class, () ->
                 meetingService.updateMeeting(
-                        meetingId, "Yeni Başlık", "Açıklama",
+                        meetingId, "Yeni BaÅŸlÄ±k", "AÃ§Ä±klama",
                         anotherUserId, false));
 
         verify(meetingRepository, never()).save(any());
@@ -95,9 +103,9 @@ class MeetingServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         Meeting result = meetingService.updateMeeting(
-                meetingId, "Admin Başlığı", "Açıklama", anotherUserId, true);
+                meetingId, "Admin BaÅŸlÄ±ÄŸÄ±", "AÃ§Ä±klama", anotherUserId, true);
 
-        assertEquals("Admin Başlığı", result.getTitle());
+        assertEquals("Admin BaÅŸlÄ±ÄŸÄ±", result.getTitle());
         verify(meetingRepository).save(meeting);
     }
 
@@ -108,16 +116,16 @@ class MeetingServiceTest {
 
         assertThrows(ResponseStatusException.class, () ->
                 meetingService.updateMeeting(
-                        meetingId, "Başlık", "Açıklama", ownerId, false));
+                        meetingId, "BaÅŸlÄ±k", "AÃ§Ä±klama", ownerId, false));
     }
 
     @Test
     void archivedMeetingCannotBeUpdated() {
         meeting.setArchived(true);
 
-        assertThrows(ResponseStatusException.class, () ->
+        assertThrows(BusinessRuleViolationException.class, () ->
                 meetingService.updateMeeting(
-                        meetingId, "Yeni Başlık", "Açıklama", ownerId, false));
+                        meetingId, "Yeni BaÅŸlÄ±k", "AÃ§Ä±klama", ownerId, false));
     }
 
     @Test
@@ -154,7 +162,7 @@ class MeetingServiceTest {
     void alreadyArchivedMeetingCannotBeArchivedAgain() {
         meeting.setArchived(true);
 
-        assertThrows(ResponseStatusException.class, () ->
+        assertThrows(BusinessRuleViolationException.class, () ->
                 meetingService.archiveMeeting(meetingId, ownerId, false));
     }
 
@@ -162,7 +170,7 @@ class MeetingServiceTest {
     void createMeetingWithValidProject() {
         MeetingCreateRequest request = new MeetingCreateRequest();
         request.setProjectId(projectId);
-        request.setTitle("Yeni Toplantı");
+        request.setTitle("Yeni ToplantÄ±");
 
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any()))
                 .thenReturn(1);
@@ -179,7 +187,7 @@ class MeetingServiceTest {
 
         Meeting result = meetingService.createMeeting(request, ownerId);
 
-        assertEquals("Yeni Toplantı", result.getTitle());
+        assertEquals("Yeni ToplantÄ±", result.getTitle());
         assertEquals(projectId, result.getProjectId());
         assertEquals(ownerId, result.getCreatedBy());
         verify(meetingRepository).save(any(Meeting.class));
@@ -189,7 +197,7 @@ class MeetingServiceTest {
     void createMeetingWithMissingProjectReturns404() {
         MeetingCreateRequest request = new MeetingCreateRequest();
         request.setProjectId(projectId);
-        request.setTitle("Yeni Toplantı");
+        request.setTitle("Yeni ToplantÄ±");
 
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any()))
                 .thenReturn(0);
@@ -204,7 +212,7 @@ class MeetingServiceTest {
     void createMeetingWithAnotherUsersProjectReturns403() {
         MeetingCreateRequest request = new MeetingCreateRequest();
         request.setProjectId(projectId);
-        request.setTitle("Yeni Toplantı");
+        request.setTitle("Yeni ToplantÄ±");
 
         when(jdbcTemplate.queryForObject(
                 anyString(),
@@ -252,14 +260,14 @@ class MeetingServiceTest {
     void updateMeetingWithBlankTitleReturns400() {
         assertThrows(ResponseStatusException.class, () ->
                 meetingService.updateMeeting(
-                        meetingId, " ", "Açıklama", ownerId, false));
+                        meetingId, " ", "AÃ§Ä±klama", ownerId, false));
     }
 
     @Test
     void updateMeetingWithTooLongTitleReturns400() {
         assertThrows(ResponseStatusException.class, () ->
                 meetingService.updateMeeting(
-                        meetingId, "A".repeat(201), "Açıklama", ownerId, false));
+                        meetingId, "A".repeat(201), "AÃ§Ä±klama", ownerId, false));
     }
 
     @Test
@@ -274,9 +282,9 @@ class MeetingServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         Meeting result = meetingService.updateMeetingNotes(
-                meetingId, "Yeni toplantı notları", ownerId, false);
+                meetingId, "Yeni toplantÄ± notlarÄ±", ownerId, false);
 
-        assertEquals("Yeni toplantı notları", result.getNotes());
+        assertEquals("Yeni toplantÄ± notlarÄ±", result.getNotes());
         verify(meetingRepository).save(meeting);
     }
 
@@ -321,16 +329,16 @@ class MeetingServiceTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         Meeting result = meetingService.updateMeetingNotes(
-                meetingId, "Admin notları", anotherUserId, true);
+                meetingId, "Admin notlarÄ±", anotherUserId, true);
 
-        assertEquals("Admin notları", result.getNotes());
+        assertEquals("Admin notlarÄ±", result.getNotes());
     }
 
     @Test
     void archivedMeetingCannotUpdateNotes() {
         meeting.setArchived(true);
 
-        assertThrows(ResponseStatusException.class, () ->
+        assertThrows(BusinessRuleViolationException.class, () ->
                 meetingService.updateMeetingNotes(
                         meetingId, "Yeni notlar", ownerId, false));
 
@@ -386,12 +394,72 @@ class MeetingServiceTest {
         assertEquals(20000, result.getNotes().length());
     }
 
+    @Test
+    void getMeetingsUsesPaginationAndSorting() {
+        Page<Meeting> expectedPage = new PageImpl<>(List.of(meeting));
+
+        when(meetingRepository.findAll(
+                any(Specification.class),
+                any(Pageable.class)
+        )).thenReturn(expectedPage);
+
+        Page<Meeting> result = meetingService.getMeetings(
+                null, null, null, null, false, 0, 10);
+
+        assertEquals(1, result.getTotalElements());
+
+        ArgumentCaptor<Pageable> pageableCaptor =
+                ArgumentCaptor.forClass(Pageable.class);
+
+        verify(meetingRepository).findAll(
+                any(Specification.class),
+                pageableCaptor.capture()
+        );
+
+        Pageable pageable = pageableCaptor.getValue();
+
+        assertEquals(0, pageable.getPageNumber());
+        assertEquals(10, pageable.getPageSize());
+        assertEquals("DESC",
+                pageable.getSort().getOrderFor("meetingAt").getDirection().name());
+        assertEquals("DESC",
+                pageable.getSort().getOrderFor("id").getDirection().name());
+    }
+
+    @Test
+    void getMeetingsWithFromDateAfterToDateReturns400() {
+        OffsetDateTime from = OffsetDateTime.parse("2026-11-20T10:00:00+03:00");
+        OffsetDateTime to = OffsetDateTime.parse("2026-11-20T10:00:00+03:00");
+
+        assertThrows(ResponseStatusException.class, () ->
+                meetingService.getMeetings(
+                        null, null, from, to, false, 0, 10));
+
+        verify(meetingRepository, never()).findAll(
+                any(Specification.class),
+                any(Pageable.class)
+        );
+    }
+
+    @Test
+    void getMeetingsWithNegativePageReturns400() {
+        assertThrows(ResponseStatusException.class, () ->
+                meetingService.getMeetings(
+                        null, null, null, null, false, -1, 10));
+    }
+
+    @Test
+    void getMeetingsWithZeroSizeReturns400() {
+        assertThrows(ResponseStatusException.class, () ->
+                meetingService.getMeetings(
+                        null, null, null, null, false, 0, 0));
+    }
 
     @Test
     void archivedProjectCannotCreateMeeting() {
         MeetingCreateRequest request = new MeetingCreateRequest();
         request.setProjectId(projectId);
-        request.setTitle("Yeni Toplantı");
+        request.setTitle("Yeni ToplantÄ±");
 
         when(jdbcTemplate.queryForObject(
                 anyString(),
@@ -433,8 +501,8 @@ class MeetingServiceTest {
                 ResponseStatusException.class,
                 ()-> meetingService.updateMeeting(
                         meetingId,
-                        "Yeni Başlık",
-                        "Açıklama",
+                        "Yeni BaÅŸlÄ±k",
+                        "AÃ§Ä±klama",
                         ownerId,
                         false
                 )
