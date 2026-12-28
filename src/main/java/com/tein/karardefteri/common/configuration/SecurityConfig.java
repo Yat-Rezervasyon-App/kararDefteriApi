@@ -5,6 +5,7 @@ import com.tein.karardefteri.user.service.CustomUserDetailsService;
 
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -120,13 +121,33 @@ public class SecurityConfig {
                                     "{\"message\":\"Giriş başarılı\"}"
                             );
                         })
-                        .failureHandler((request, response, exception) ->
+                        .failureHandler((request, response, exception) -> {
+                            if (exception instanceof DisabledException) {
                                 writeJson(
                                         response,
                                         HttpServletResponse.SC_UNAUTHORIZED,
-                                        "{\"error\":\"E-posta veya şifre hatalı\"}"
-                                )
-                        )
+                                        """
+                                        {
+                                            "code": "ACCOUNT_DEACTIVATED",
+                                            "message": "Hesabınız pasifleştirildi. Lütfen tekrar giriş yapın.",
+                                            "fieldErrors": {}
+                                        }
+                                        """
+                                );
+                            } else {
+                                writeJson(
+                                        response,
+                                        HttpServletResponse.SC_UNAUTHORIZED,
+                                        """
+                                        {
+                                            "code": "INVALID_CREDENTIALS",
+                                            "message": "E-posta veya şifre hatalı",
+                                            "fieldErrors": {}
+                                        }
+                                        """
+                                );
+                            }
+                        })
                         .permitAll()
                 )
                 .logout(logout -> logout
